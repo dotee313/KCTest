@@ -9,7 +9,9 @@
 
 ## تحميل جاهز
 
-[KCTest-v0.1.0.apk](https://github.com/dotee313/KCTest/releases/download/v0.1.0/KCTest-v0.1.0.apk)
+[KCTest-v0.2.0.apk](https://github.com/dotee313/KCTest/releases/download/v0.2.0/KCTest-v0.2.0.apk) — الإصدار الحالي، مع الأصول المرخّصة.
+
+[الإصدار القديم v0.1.0](https://github.com/dotee313/KCTest/releases/download/v0.1.0/KCTest-v0.1.0.apk)
 
 المستودع عام، لذا يعمل الرابط مباشرة على الهاتف. يتطلب أندرويد 5.0+ ويحتوي مكتبات ARM64 وARM32.
 

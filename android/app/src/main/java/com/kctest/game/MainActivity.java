@@ -46,6 +46,8 @@ public final class MainActivity extends Activity {
     private static native String nativeStats();
     private static native String nativeCommand(String cmd);
     private static native int[] nativeSelection();
+    private static native byte[] nativeTiles();
+    private static native int[] nativeEntities();
 
     private static final int BG = 0xff0b1322;
     private static final int GOLD = 0xffffd479;
@@ -261,6 +263,8 @@ public final class MainActivity extends Activity {
         if (!running.compareAndSet(false, true)) return;
         int[] frame = null;
         int[] sel = null;
+        byte[] tiles = null;
+        int[] ents = null;
         String stats = null;
         String info = null;
         int w = 0;
@@ -273,6 +277,8 @@ public final class MainActivity extends Activity {
                 frame = nativeFrame();
                 stats = nativeStats();
                 sel = nativeSelection();
+                tiles = nativeTiles();
+                ents = nativeEntities();
             }
             info = pendingInfo;
             pendingInfo = null;
@@ -283,6 +289,8 @@ public final class MainActivity extends Activity {
         }
         final int[] finalFrame = frame;
         final int[] finalSel = sel;
+        final byte[] finalTiles = tiles;
+        final int[] finalEntities = ents;
         final String finalStats = stats;
         final String finalInfo = info;
         final int finalW = w;
@@ -293,7 +301,7 @@ public final class MainActivity extends Activity {
             if (finalInfo != null) infoView.setText(finalInfo);
             if (finalFrame != null && finalW > 0 && finalH > 0
                     && finalFrame.length >= (long) finalW * finalH) {
-                gameView.setFrame(finalFrame, finalW, finalH, finalSel);
+                gameView.setFrame(finalFrame, finalW, finalH, finalSel, finalTiles, finalEntities);
             } else if (finalSel != null) {
                 gameView.setSelection(finalSel);
             }

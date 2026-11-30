@@ -17,7 +17,7 @@ API=21
 TARGET_API=33
 OUT="$ROOT/build/apk"
 DIST="$ROOT/dist"
-APK="$DIST/KCTest-v0.1.0.apk"
+APK="$DIST/KCTest-v0.2.0.apk"
 
 AAPT2=${AAPT2:-/tmp/aapt2x/data/data/com.termux/files/usr/bin/aapt2}
 AAPT2_LIBS=${AAPT2_LIBS:-/tmp/termux-root/data/data/com.termux/files/usr/lib}
@@ -87,6 +87,9 @@ if [ -f "$OUT/resources.arsc" ]; then
 fi
 for f in $(find "$OUT/res_apk/res" -type f 2>/dev/null); do
     EXTRA="$EXTRA ${f#$OUT/res_apk/}=$f"
+done
+for f in "$ROOT"/assets/sprites/*.png; do
+    [ -f "$f" ] && EXTRA="$EXTRA assets/sprites/$(basename "$f")=$f"
 done
 python3 "$ROOT/tools/package_apk.py" "$OUT/unsigned.apk" \
     "$OUT/AndroidManifest.xml" "$OUT/dex/classes.dex" "$OUT/jni" $EXTRA

@@ -39,7 +39,8 @@ struct Army {
     int id = -1;
     float x = 0, y = 0;
     float tx = 0, ty = 0;
-    int owner = 0, kind = INFANTRY, hp = 100, maxHp = 100;
+    int owner = 0, kind = INFANTRY;
+    float hp = 35.f, maxHp = 35.f;  // قيم مرخّصة؛ الكسر مسموح به للضرر العشري
 };
 struct Player {
     int color = 0;
@@ -51,6 +52,16 @@ struct Tile {
     unsigned char terrain = GRASS, res = NONE;
     signed char owner = -1;
     short city = -1, army = -1;
+};
+
+// سجل مسطّح لواجهة الرسم التراكبية: يُملأ من منظور اللاعب الأزرق فقط.
+struct EntityView {
+    int type = -1;   // 0 = city, 1 = army
+    int id = -1;
+    int x = 0, y = 0;      // pixel coords in the 512x320 frame (tile 8px)
+    int owner = -1;        // 0 player, 1 red AI, 2 green AI, -1 neutral
+    int kind = 0;          // city: building bitmask; army: unit kind
+    int hp = 0;
 };
 
 namespace detail {
@@ -129,20 +140,29 @@ inline const char* unitName(int k) {
     static const char* n[4] = {"جندي", "رام", "فارس", "سفينة"};
     return (k >= 0 && k <= 3) ? n[k] : "وحدة";
 }
-inline int attackOf(int kind) {
+// قيم الوحدات المرخّصة (BD/SQ). السرعة بالخلايا/ثانية، والهجوم ضرر لكل ضربة.
+inline float unitMaxHp(int kind) {
     switch (kind) {
-        case ARCHER: return 9;
-        case CAVALRY: return 17;
-        case SHIP: return 12;
-        default: return 13;
+        case ARCHER: return 20.f;
+        case CAVALRY: return 45.f;
+        case SHIP: return 60.f;
+        default: return 35.f;  // INFANTRY
+    }
+}
+inline float attackOf(int kind) {
+    switch (kind) {
+        case ARCHER: return 3.2f;
+        case CAVALRY: return 4.5f;
+        case SHIP: return 12.f;  // سلوك السفينة كما هو
+        default: return 3.5f;    // INFANTRY
     }
 }
 inline float speedOf(int kind) {
     switch (kind) {
-        case ARCHER: return 0.11f;
-        case CAVALRY: return 0.22f;
-        case SHIP: return 0.20f;
-        default: return 0.10f;
+        case ARCHER: return 1.2f;
+        case CAVALRY: return 2.2f;
+        case SHIP: return 0.9f;
+        default: return 1.4f;    // INFANTRY
     }
 }
 inline unsigned ownerRgb(int o) {
@@ -175,6 +195,9 @@ public:
     int tileAt(int px, int py) const;
     std::array<int, 3> selection() const;
     std::vector<int> frame() const;
+    // بيانات طبقة الرسم التراكبية: 4 بايتات لكل خلية، و7 أعداد لكل كيان مرئي.
+    std::vector<unsigned char> tileView() const;
+    std::vector<int> entities() const;
     bool save(const std::string& path) const;
     bool load(const std::string& path);
     int tick() const { return ticks; }
@@ -225,7 +248,7 @@ private:
     gs::Grid<int> pg_, pf_, pp_;
     gs::Grid<unsigned char> pclosed_;
     std::vector<int> heap_;
-    std::vector<int> dmg_;
+    std::vector<float> dmg_;  // ضرر عشري مرخّص (3.2 / 3.5 / 4.5)
 };
 
 // -----------------------------------------------------------------------------
@@ -308,7 +331,7 @@ bool Game::spawnNearCity(const City& c, int kind) {
         a.ty = a.y;
         a.owner = c.owner;
         a.kind = kind;
-        a.hp = a.maxHp = 100;
+        a.hp = a.maxHp = detail::unitMaxHp(kind);
         armies.push_back(a);
         map.d[pick].army = (short)a.id;
         ratesDirty_ = true;
@@ -565,48 +588,51 @@ void Game::pay(int p, int g, int w, int f, int i) {
     pl.food = std::max(0, pl.food); pl.iron = std::max(0, pl.iron);
 }
 
+// تكاليف المباني المرخّصة (BD/SQ).
 int Game::buildGold(int type) {
     switch (type) {
-        case FARM: return 60;
-        case SAW: return 80;
-        case MINE: return 90;
-        case MARKET: return 120;
-        case BARRACKS: return 150;
-        case PORT: return 140;
+        case FARM: return 20;
+        case SAW: return 30;
+        case MINE: return 40;
+        case MARKET: return 100;
+        case BARRACKS: return 80;
+        case PORT: return 120;
         default: return 0;
     }
 }
 int Game::buildWood(int type) {
     switch (type) {
         case FARM: return 30;
-        case SAW: return 60;
+        case SAW: return 10;
         case MINE: return 40;
         case MARKET: return 60;
         case BARRACKS: return 80;
-        case PORT: return 90;
+        case PORT: return 120;
         default: return 0;
     }
 }
-int Game::buildIron(int type) { return type == BARRACKS ? 30 : 0; }
+int Game::buildIron(int type) {
+    return (type == BARRACKS || type == PORT) ? 20 : 0;
+}
+// تكاليف التدريب المرخّصة؛ السفينة تحتفظ بتكلفتها وسلوكها السابق.
 int Game::trainGold(int kind) {
     switch (kind) {
-        case ARCHER: return 55;
+        case ARCHER: return 40;
         case CAVALRY: return 90;
         case SHIP: return 110;
-        default: return 40;
+        default: return 60;  // INFANTRY
     }
 }
-int Game::trainWood(int kind) {
-    if (kind == ARCHER) return 10;
-    if (kind == SHIP) return 50;
-    return 0;
-}
+int Game::trainWood(int kind) { return kind == SHIP ? 50 : 0; }
 int Game::trainFood(int kind) {
-    if (kind == ARCHER) return 25;
-    if (kind == CAVALRY) return 40;
-    return 20;
+    switch (kind) {
+        case ARCHER: return 30;
+        case CAVALRY: return 40;
+        case SHIP: return 20;
+        default: return 30;  // INFANTRY
+    }
 }
-int Game::trainIron(int kind) { return kind == CAVALRY ? 20 : 0; }
+int Game::trainIron(int kind) { (void)kind; return 0; }
 
 // -----------------------------------------------------------------------------
 //  إيجاد المسار: A* مع مصفوفات معاد استخدامها (لا تخصيص لكل عقدة)
@@ -731,6 +757,53 @@ void Game::recomputeVision() {
 }
 
 // -----------------------------------------------------------------------------
+//  بيانات الطبقة المراكبة: تعكس فقط ما يراه اللاعب الأزرق (نفس قواعد recomputeVision)
+// -----------------------------------------------------------------------------
+std::vector<unsigned char> Game::tileView() const {
+    std::vector<unsigned char> out((size_t)W * H * 4, 0);
+    const bool haveVision = vision.size() == (size_t)W * H;
+    for (int i = 0; i < W * H; ++i) {
+        const Tile& t = map.d[(size_t)i];
+        unsigned char* p = &out[(size_t)i * 4];
+        p[0] = t.terrain;
+        p[1] = t.res;
+        int own = (int)t.owner;
+        p[2] = (unsigned char)(own < 0 ? 255 : own);
+        p[3] = (unsigned char)(haveVision && vision[(size_t)i] ? 1 : 0);
+    }
+    return out;
+}
+
+std::vector<int> Game::entities() const {
+    std::vector<int> out;
+    out.reserve((cities.size() + armies.size()) * 7);
+    const bool haveVision = vision.size() == (size_t)W * H;
+    auto visible = [&](int ti, int owner) -> bool {
+        return owner == 0 || (haveVision && vision[(size_t)ti] != 0);
+    };
+    for (const City& c : cities) {
+        if (!map.in(c.tx, c.ty)) continue;
+        int ti = c.ty * W + c.tx;
+        if (!visible(ti, c.owner)) continue;
+        const int rec[7] = {0, c.id, c.tx * TILE + TILE / 2, c.ty * TILE + TILE / 2,
+                            c.owner, c.buildings, c.hp};
+        out.insert(out.end(), rec, rec + 7);
+    }
+    for (const Army& a : armies) {
+        if (a.hp <= 0) continue;
+        int ti = tileIndexOf(a.x, a.y);
+        if (ti < 0) continue;
+        if (!visible(ti, a.owner)) continue;
+        const int x = gs::clampi((int)std::lround((double)a.x * TILE), 0, PW - 1);
+        const int y = gs::clampi((int)std::lround((double)a.y * TILE), 0, PH - 1);
+        const int rec[7] = {1, a.id, x, y, a.owner, a.kind,
+                            (int)std::lround((double)a.hp)};
+        out.insert(out.end(), rec, rec + 7);
+    }
+    return out;
+}
+
+// -----------------------------------------------------------------------------
 //  محاكاة بخطوة ثابتة: 1 نبضة = 0.25 ثانية، 4 نبضات = يوم، 30 يوماً = شهر
 // -----------------------------------------------------------------------------
 void Game::damageAndCapture() {
@@ -836,7 +909,8 @@ void Game::step() {
         float dx = destX - a.x, dy = destY - a.y;
         float dist = std::sqrt(dx * dx + dy * dy);
         if (dist > 0.0001f) {
-            float move = std::min(detail::speedOf(a.kind), dist);
+            // السرعة المرخّصة بالخلايا/ثانية، والنبضة = 0.25 ثانية.
+            float move = std::min(detail::speedOf(a.kind) * 0.25f, dist);
             a.x += dx / dist * move;
             a.y += dy / dist * move;
         }
@@ -1432,10 +1506,10 @@ std::vector<int> Game::frame() const {
                 put(cx, cy - 1, white); put(cx, cy, white);
                 put(cx - 1, cy + 1, white); put(cx, cy + 1, white); put(cx + 1, cy + 1, white); break;
         }
-        int hpw = gs::clampi((int)(4.f * a.hp / std::max(1, a.maxHp)), 1, 4);
-        int hc = (a.hp * 2 > a.maxHp) ? detail::argb(90, 220, 110)
-               : (a.hp * 4 > a.maxHp) ? detail::argb(240, 200, 80)
-                                      : detail::argb(220, 80, 70);
+        int hpw = gs::clampi((int)(4.f * a.hp / std::max(1.f, a.maxHp)), 1, 4);
+        int hc = (a.hp * 2.f > a.maxHp) ? detail::argb(90, 220, 110)
+               : (a.hp * 4.f > a.maxHp) ? detail::argb(240, 200, 80)
+                                        : detail::argb(220, 80, 70);
         for (int k = 0; k < hpw; ++k) put(cx - 2 + k, cy + 3, hc);
     }
     return out;

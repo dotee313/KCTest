@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -21,10 +22,15 @@ public class GameView extends View {
     private static final float MAX_SCALE = 8f;
     private static final float TAP_SLOP = 10f;
     private static final long TAP_TIMEOUT_MS = 450L;
+    private static final int TILE = 8;
+    private static final int MAP_W = 64;
+    private static final int MAP_H = 40;
 
     private final Paint bitmapPaint = new Paint();
     private final Paint ringPaint = new Paint();
     private final Paint labelPaint = new Paint();
+    private final Paint overlayPaint = new Paint();
+    private final RectF spriteRect = new RectF();
 
     private Bitmap bitmap;
     private int imageWidth;
@@ -34,6 +40,9 @@ public class GameView extends View {
     private float ty;
     private boolean fitted;
     private int[] selection;
+    private byte[] tiles;
+    private int[] entities;
+    private SpriteAtlas atlas;
     private TapListener tapListener;
 
     // حالة اللمس
@@ -63,8 +72,12 @@ public class GameView extends View {
 
     private void init() {
         setClickable(true);
+        atlas = new SpriteAtlas(getContext());
         bitmapPaint.setFilterBitmap(false);
         bitmapPaint.setDither(false);
+        overlayPaint.setAntiAlias(false);
+        overlayPaint.setFilterBitmap(false);
+        overlayPaint.setDither(false);
         ringPaint.setAntiAlias(true);
         ringPaint.setStyle(Paint.Style.STROKE);
         ringPaint.setColor(GOLD);
@@ -88,7 +101,7 @@ public class GameView extends View {
     }
 
     /** استقبال إطار جديد من المحرك (PW*PH قيم ARGB). */
-    public void setFrame(int[] pixels, int w, int h, int[] sel) {
+    public void setFrame(int[] pixels, int w, int h, int[] sel, byte[] tiles, int[] entities) {
         if (pixels == null || w <= 0 || h <= 0 || pixels.length < (long) w * h) return;
         if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h) {
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -98,8 +111,15 @@ public class GameView extends View {
         imageWidth = w;
         imageHeight = h;
         selection = (sel != null && sel.length >= 3) ? sel.clone() : null;
+        this.tiles = tiles;
+        this.entities = entities;
         if (!fitted && getWidth() > 0 && getHeight() > 0) fit();
         invalidate();
+    }
+
+    /** توافق مع المتصلين القدامى الذين لا يمرّرون بيانات التراكب. */
+    public void setFrame(int[] pixels, int w, int h, int[] sel) {
+        setFrame(pixels, w, h, sel, null, null);
     }
 
     private void fit() {
@@ -128,6 +148,7 @@ public class GameView extends View {
         canvas.translate(tx, ty);
         canvas.scale(scale, scale);
         canvas.drawBitmap(bitmap, 0f, 0f, bitmapPaint);
+        drawOverlays(canvas);
 
         if (selection != null && selection.length >= 1 && selection[0] >= 0) {
             int mapWidthTiles = Math.max(1, imageWidth / 8);
@@ -145,6 +166,94 @@ public class GameView extends View {
             }
         }
         canvas.restore();
+    }
+
+    /** رسم أشجار/معادن/وحدات فوق إطار الخريطة بإحداثيات البكسل الأصلية. */
+    private void drawOverlays(Canvas canvas) {
+        if (atlas == null) return;
+
+        if (tiles != null && tiles.length >= MAP_W * MAP_H * 4) {
+            overlayPaint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < MAP_W * MAP_H; i++) {
+                int tx = i % MAP_W;
+                int ty = i / MAP_W;
+                int terrain = tiles[i * 4] & 0xff;
+                int res = tiles[i * 4 + 1] & 0xff;
+                int vision = tiles[i * 4 + 3] & 0xff;
+                float cx = tx * TILE + TILE * 0.5f;
+                float cy = ty * TILE + TILE * 0.5f;
+                overlayPaint.setAlpha(vision == 1 ? 220 : 90);
+
+                if (terrain == 4) {
+                    Bitmap tree = atlas.tree(((tx + ty) & 1) == 0);
+                    spriteRect.set(cx - 6f, cy - 6f, cx + 6f, cy + 6f);
+                    canvas.drawBitmap(tree, null, spriteRect, overlayPaint);
+                }
+                if (res == 1 || res == 2) {
+                    Bitmap ore = atlas.ore(res == 2);
+                    spriteRect.set(cx - 5f, cy - 5f, cx + 5f, cy + 5f);
+                    canvas.drawBitmap(ore, null, spriteRect, overlayPaint);
+                }
+            }
+            overlayPaint.setAlpha(255);
+        }
+
+        if (entities != null) {
+            overlayPaint.setStyle(Paint.Style.FILL);
+            for (int j = 0; j + 6 < entities.length; j += 7) {
+                int type = entities[j];
+                // المعرّف entities[j + 1] محجوز للاستخدام المستقبلي.
+                int x = entities[j + 2];
+                int y = entities[j + 3];
+                int owner = entities[j + 4];
+                int kind = entities[j + 5];
+                int hp = entities[j + 6];
+                float cx = x;
+                float cy = y;
+
+                overlayPaint.setColor(ownerColor(owner));
+                overlayPaint.setAlpha(210);
+                canvas.drawCircle(cx, cy, 10f, overlayPaint);
+                overlayPaint.setAlpha(255);
+
+                Bitmap sprite = null;
+                if (type == 0) {
+                    sprite = atlas.city();
+                } else if (type == 1) {
+                    sprite = atlas.army(kind);
+                }
+                if (sprite != null) {
+                    spriteRect.set(cx - 8f, cy - 8f, cx + 8f, cy + 8f);
+                    canvas.drawBitmap(sprite, null, spriteRect, overlayPaint);
+                }
+
+                if (type == 1) {
+                    float barY = cy - 11f;
+                    overlayPaint.setColor(0xff202020);
+                    canvas.drawRect(cx - 6f, barY, cx + 6f, barY + 2f, overlayPaint);
+                    int clampedHp = Math.max(0, Math.min(100, hp));
+                    if (clampedHp > 0) {
+                        overlayPaint.setColor(clampedHp > 40 ? 0xff6fdc8c : 0xffe06a5a);
+                        canvas.drawRect(cx - 6f, barY,
+                                cx - 6f + 12f * clampedHp / 100f, barY + 2f, overlayPaint);
+                    }
+                }
+            }
+        }
+    }
+
+    private static int ownerColor(int owner) {
+        switch (owner) {
+            case 0:
+                return 0xff3b6fe0;
+            case 1:
+                return 0xffd93a3a;
+            case 2:
+                return 0xff44445a;
+            case -1:
+            default:
+                return 0xffe8c52e;
+        }
     }
 
     // ---------------------------------------------------------------- touch

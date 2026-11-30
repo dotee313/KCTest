@@ -117,3 +117,29 @@ Java_com_kctest_game_MainActivity_nativeSelection(JNIEnv* env, jclass) {
     if (arr) env->SetIntArrayRegion(arr, 0, 3, out);
     return arr;
 }
+
+// خريطة الطبقة المراكبة: 4 بايتات لكل خلية (terrain, resource, owner, vision).
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_kctest_game_MainActivity_nativeTiles(JNIEnv* env, jclass) {
+    if (!g_game) return nullptr;
+    std::vector<unsigned char> tiles = g_game->tileView();
+    if (tiles.empty()) return nullptr;
+    jbyteArray arr = env->NewByteArray((jsize)tiles.size());
+    if (!arr) return nullptr;
+    env->SetByteArrayRegion(arr, 0, (jsize)tiles.size(),
+                            reinterpret_cast<const jbyte*>(tiles.data()));
+    return arr;
+}
+
+// الكيانات المرئية: سجلات من 7 أعداد (type,id,x,y,owner,kind,hp).
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_kctest_game_MainActivity_nativeEntities(JNIEnv* env, jclass) {
+    if (!g_game) return nullptr;
+    std::vector<int> entities = g_game->entities();
+    if (entities.empty()) return nullptr;
+    jintArray arr = env->NewIntArray((jsize)entities.size());
+    if (!arr) return nullptr;
+    env->SetIntArrayRegion(arr, 0, (jsize)entities.size(),
+                           reinterpret_cast<const jint*>(entities.data()));
+    return arr;
+}
