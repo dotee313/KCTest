@@ -1,0 +1,8 @@
+build/
+dist/*.apk
+dist/*.idsig
+*.o
+*.class
+__pycache__/
+kctest_save.txt
+preview.png
